@@ -1,5 +1,7 @@
 package com.quranapp
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,9 +58,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import kotlinx.coroutines.launch
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
+import com.quranapp.core.storage.AudioImporter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,16 +129,62 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
 @Composable
 private fun LibraryScreen(recordRepository: RecordRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
-    if (records.isEmpty()) {
-        PlaceholderScreen("التسجيلات", "لم تضف أي تسجيل بعد. سيظهر زر الاستيراد هنا في الخطوة التالية.")
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(records) { record -> RecentRecordRow(record.title) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val imported = AudioImporter.import(context, uri)
+        if (imported == null) {
+            scope.launch { snackbarHostState.showSnackbar("الملف غير مدعوم. اختر MP3 أو M4A.") }
+        } else {
+            scope.launch { recordRepository.addImportedAudio(imported) }
         }
+    }
+
+    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+        if (records.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text("التسجيلات", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    modifier = Modifier.padding(top = 10.dp),
+                    text = "استورد تسجيلًا من جهازك لبدء الحفظ والمراجعة.",
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(
+                    modifier = Modifier.padding(top = 20.dp),
+                    onClick = { launcher.launch(arrayOf("audio/*")) }
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("استيراد تسجيل")
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    FilledTonalButton(onClick = { launcher.launch(arrayOf("audio/*")) }) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("استيراد تسجيل")
+                    }
+                }
+                items(records) { record -> RecentRecordRow(record.title) }
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+        )
     }
 }
 
@@ -266,4 +321,5 @@ private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) 
         )
     }
 }
+
 
