@@ -7,6 +7,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 private val LightColors = lightColorScheme(
     primary = Color(0xFF557A61),
     onPrimary = Color.White,
@@ -24,9 +26,13 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun QuranAppTheme(content: @Composable () -> Unit) {
+fun QuranAppTheme(themeMode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = when (themeMode) {
+            ThemeMode.SYSTEM -> if (isSystemInDarkTheme()) DarkColors else LightColors
+            ThemeMode.LIGHT -> LightColors
+            ThemeMode.DARK -> DarkColors
+        },
         content = content
     )
 }
