@@ -80,6 +80,7 @@ import androidx.compose.material3.SnackbarHostState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
@@ -93,6 +94,9 @@ import com.quranapp.core.storage.AudioImporter
 import com.quranapp.core.player.AudioPlayerController
 import com.quranapp.core.database.QuranDatabase
 import com.quranapp.core.backup.BackupManager
+import com.quranapp.core.preferences.SettingsKeys
+import com.quranapp.core.preferences.quranSettingsDataStore
+import androidx.datastore.preferences.core.edit
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,8 +113,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository, database: QuranDatabase) {
-    var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
-    QuranAppTheme(ThemeMode.valueOf(themeMode)) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val themeModeName by context.quranSettingsDataStore.data
+        .map { it[SettingsKeys.themeMode] ?: ThemeMode.SYSTEM.name }
+        .collectAsState(initial = ThemeMode.SYSTEM.name)
+    QuranAppTheme(ThemeMode.valueOf(themeModeName)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             var selectedTab by remember { mutableIntStateOf(0) }
             val tabs = listOf("الرئيسية", "التسجيلات", "الإعدادات")
@@ -143,12 +151,14 @@ private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository
                     color = MaterialTheme.colorScheme.background
                 ) {
                     when (selectedTab) {
-                        0 -> DashboardScreen()
+                        0 -> DashboardScreen(recordRepository)
                         1 -> LibraryScreen(recordRepository, bookmarkRepository, segmentRepository)
                         else -> SettingsScreen(
-                            selectedMode = ThemeMode.valueOf(themeMode),
+                            selectedMode = ThemeMode.valueOf(themeModeName),
                             database = database,
-                            onModeSelected = { themeMode = it.name }
+                            onModeSelected = { mode ->
+                                scope.launch { context.quranSettingsDataStore.edit { it[SettingsKeys.themeMode] = mode.name } }
+                            }
                         )
                     }
                 }
@@ -242,7 +252,7 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                 bookmarkIndex += 1
                 player.seekTo(bookmarkQueue[bookmarkIndex].positionMs)
             }
-            delay(1000)
+            delay(5000)
         }
     }
 
@@ -827,7 +837,8 @@ private fun EditSegmentDialog(segment: SegmentEntity, onDismiss: () -> Unit, onS
 }
 
 @Composable
-private fun DashboardScreen() {
+private fun DashboardScreen(recordRepository: RecordRepository) {
+    val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
@@ -869,7 +880,11 @@ private fun DashboardScreen() {
             }
         }
         item { SectionHeader("المُضاف مؤخرًا", "عرض الكل") }
-        items(listOf("تسجيل تجريبي", "ورد المراجعة")) { RecentRecordRow(it) }
+        if (records.isEmpty()) {
+            item { Text("لم تضف تسجيلات بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            items(records.take(3)) { record -> RecentRecordRow(record.title, availability = record.audioAvailability) }
+        }
     }
 }
 
@@ -1038,7 +1053,7 @@ private fun SettingsScreen(selectedMode: ThemeMode, database: QuranDatabase, onM
         }
         Text(
             modifier = Modifier.padding(top = 30.dp),
-            text = "النسخ الاحتياطي وإدارة التسجيلات ستتوفر في المراحل التالية.",
+            text = "يمكنك تصدير واستيراد بياناتك من قسم النسخ الاحتياطي.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End
         )
