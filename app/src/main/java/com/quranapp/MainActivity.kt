@@ -5,32 +5,51 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Settings
 import com.quranapp.core.designsystem.QuranAppTheme
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +65,7 @@ private fun QuranAppShell() {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             var selectedTab by remember { mutableIntStateOf(0) }
             val tabs = listOf("الرئيسية", "التسجيلات", "الإعدادات")
+
             Scaffold(
                 bottomBar = {
                     NavigationBar {
@@ -70,33 +90,108 @@ private fun QuranAppShell() {
                 }
             ) { paddingValues ->
                 Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
+                    modifier = Modifier.fillMaxSize().padding(paddingValues),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = tabs[selectedTab],
-                            style = MaterialTheme.typography.headlineMedium,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            modifier = Modifier.padding(top = 12.dp),
-                            text = "الأساس جاهز — ستتم إضافة التسجيلات والمراجعة الصوتية في المراحل التالية.",
-                            fontSize = 16.sp,
-                            textAlign = TextAlign.Center
-                        )
+                    when (selectedTab) {
+                        0 -> DashboardScreen()
+                        1 -> PlaceholderScreen("التسجيلات", "هنا ستظهر تسجيلاتك الصوتية.")
+                        else -> PlaceholderScreen("الإعدادات", "الثيم والنسخ الاحتياطي والتفضيلات.")
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun DashboardScreen() {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item {
+            Column {
+                Text("السلام عليكم", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text("رحلتك مع الحفظ والمراجعة", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text("متابعة الاستماع", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .78f), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        modifier = Modifier.padding(top = 6.dp),
+                        text = "لا يوجد تسجيل مستمر حاليًا",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FilledTonalButton(modifier = Modifier.padding(top = 16.dp), onClick = {}, enabled = false) {
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("استئناف")
+                    }
+                }
+            }
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DashboardAction(Modifier.weight(1f), Icons.Outlined.Add, "استيراد تسجيل")
+                DashboardAction(Modifier.weight(1f), Icons.Outlined.FavoriteBorder, "المفضلة")
+            }
+        }
+        item { SectionHeader("المُضاف مؤخرًا", "عرض الكل") }
+        items(listOf("تسجيل تجريبي", "ورد المراجعة")) { RecentRecordRow(it) }
+    }
+}
+
+@Composable
+private fun DashboardAction(modifier: Modifier, icon: ImageVector, title: String) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.secondary)
+            Text(modifier = Modifier.padding(top = 8.dp), text = title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, action: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun RecentRecordRow(title: String) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(modifier = Modifier.size(42.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primary.copy(alpha = .12f)) {
+                IconButton(onClick = {}) { Icon(Icons.Outlined.PlayArrow, contentDescription = "تشغيل $title") }
+            }
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text("تسجيل صوتي · متاح", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title")
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderScreen(title: String, subtitle: String) {
+    Column(modifier = Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(10.dp))
+        Text(subtitle, textAlign = TextAlign.Center, fontSize = 16.sp)
+    }
+}
+
 
