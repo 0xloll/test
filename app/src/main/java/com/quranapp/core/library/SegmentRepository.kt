@@ -19,5 +19,15 @@ class SegmentRepository(private val segmentDao: SegmentDao) {
     )
 
     suspend fun delete(segment: SegmentEntity) = segmentDao.deleteById(segment.id)
+
+    suspend fun update(segment: SegmentEntity, name: String?, description: String?, startMs: Long, endMs: Long) {
+        segmentDao.update(segment.id, name?.ifBlank { null }, description?.ifBlank { null }, startMs, endMs, System.currentTimeMillis())
+    }
+
+    suspend fun duplicate(segment: SegmentEntity): Long = segmentDao.insert(
+        segment.copy(id = 0, name = segment.name?.let { "$it (نسخة)" }, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+    )
+
+    suspend fun deleteAll(segments: List<SegmentEntity>) = segmentDao.deleteByIds(segments.map { it.id })
 }
 

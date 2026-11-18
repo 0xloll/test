@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -165,6 +166,7 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
     var segmentRepeatsRemaining by remember { mutableStateOf(0) }
     var segmentToPlay by remember { mutableStateOf<SegmentEntity?>(null) }
     var createSegmentDialog by remember { mutableStateOf(false) }
+    var detailsRecord by remember { mutableStateOf<RecordEntity?>(null) }
     val bookmarkFlow = remember(currentRecord?.id) {
         currentRecord?.let { bookmarkRepository.observeForRecord(it.id) } ?: flowOf(emptyList())
     }
@@ -308,7 +310,8 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                         },
                         onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
                         onEditClick = { editingRecord = record },
-                        onRelinkClick = { relinkingRecord = record; launcher.launch(arrayOf("audio/*")) }
+                        onRelinkClick = { relinkingRecord = record; launcher.launch(arrayOf("audio/*")) },
+                        onOpenClick = { detailsRecord = record }
                     )
                 }
             }
@@ -396,6 +399,15 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                 scope.launch { segmentRepository.add(currentRecord!!.id, startMs, endMs, name) }
                 createSegmentDialog = false
             }
+        )
+    }
+    detailsRecord?.let { record ->
+        RecordDetailsScreen(
+            record = record,
+            bookmarkRepository = bookmarkRepository,
+            segmentRepository = segmentRepository,
+            player = player,
+            onBack = { detailsRecord = null }
         )
     }
 }
@@ -527,6 +539,151 @@ private fun EditRecordDialog(
 }
 
 @Composable
+private fun RecordDetailsScreen(
+    record: RecordEntity,
+    bookmarkRepository: BookmarkRepository,
+    segmentRepository: SegmentRepository,
+    player: AudioPlayerController,
+    onBack: () -> Unit
+) {
+    var selectedTab by rememberSaveable(record.id) { mutableIntStateOf(0) }
+    var selectedBookmarks by remember(record.id) { mutableStateOf(setOf<Long>()) }
+    var selectedSegments by remember(record.id) { mutableStateOf(setOf<Long>()) }
+    var editingBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
+    var editingSegment by remember { mutableStateOf<SegmentEntity?>(null) }
+    var createSegment by remember { mutableStateOf(false) }
+    val bookmarks by bookmarkRepository.observeForRecord(record.id).collectAsState(initial = emptyList())
+    val segments by segmentRepository.observeForRecord(record.id).collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowForward, contentDescription = "رجوع") }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(record.title, style = MaterialTheme.typography.headlineSmall)
+                    Text("تفاصيل التسجيل", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { selectedTab = 0 }) { Text("Bookmarks") }
+                TextButton(onClick = { selectedTab = 1 }) { Text("Segments") }
+            }
+            if (selectedTab == 0) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { scope.launch { bookmarkRepository.add(record.id, player.positionMs) } }) {
+                        Icon(Icons.Outlined.BookmarkBorder, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("إضافة Bookmark")
+                    }
+                    if (selectedBookmarks.isNotEmpty()) {
+                        TextButton(onClick = {
+                            scope.launch { bookmarkRepository.deleteAll(bookmarks.filter { it.id in selectedBookmarks }) }
+                            selectedBookmarks = emptySet()
+                        }) { Text("حذف المحدد") }
+                    }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    items(bookmarks) { bookmark ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = bookmark.id in selectedBookmarks,
+                                onCheckedChange = { checked -> selectedBookmarks = if (checked) selectedBookmarks + bookmark.id else selectedBookmarks - bookmark.id }
+                            )
+                            TextButton(onClick = { player.seekTo(bookmark.positionMs) }, modifier = Modifier.weight(1f)) {
+                                Text("${bookmark.name} · ${formatTime(bookmark.positionMs)}")
+                            }
+                            IconButton(onClick = { editingBookmark = bookmark }) { Icon(Icons.Outlined.Edit, contentDescription = "تعديل") }
+                        }
+                    }
+                }
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { createSegment = true }) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("إضافة Segment")
+                    }
+                    if (selectedSegments.isNotEmpty()) {
+                        TextButton(onClick = {
+                            scope.launch { segmentRepository.deleteAll(segments.filter { it.id in selectedSegments }) }
+                            selectedSegments = emptySet()
+                        }) { Text("حذف المحدد") }
+                    }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    items(segments) { segment ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = segment.id in selectedSegments,
+                                onCheckedChange = { checked -> selectedSegments = if (checked) selectedSegments + segment.id else selectedSegments - segment.id }
+                            )
+                            TextButton(onClick = { player.playSegment(record, segment) }, modifier = Modifier.weight(1f)) {
+                                Text("${segment.name ?: "Segment"} · ${formatTime(segment.startMs)} - ${formatTime(segment.endMs)}")
+                            }
+                            IconButton(onClick = { scope.launch { segmentRepository.duplicate(segment) } }) { Icon(Icons.Outlined.Add, contentDescription = "نسخ") }
+                            IconButton(onClick = { editingSegment = segment }) { Icon(Icons.Outlined.Edit, contentDescription = "تعديل") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingBookmark?.let { bookmark ->
+        EditBookmarkDialog(bookmark, onDismiss = { editingBookmark = null }) { name ->
+            scope.launch { bookmarkRepository.rename(bookmark, name) }
+            editingBookmark = null
+        }
+    }
+    editingSegment?.let { segment ->
+        EditSegmentDialog(segment, onDismiss = { editingSegment = null }) { name, description, startMs, endMs ->
+            scope.launch { segmentRepository.update(segment, name, description, startMs, endMs) }
+            editingSegment = null
+        }
+    }
+    if (createSegment) {
+        CreateSegmentDialog(
+            startMs = player.positionMs,
+            durationMs = player.durationMs,
+            onDismiss = { createSegment = false },
+            onCreate = { startMs, endMs, name ->
+                scope.launch { segmentRepository.add(record.id, startMs, endMs, name) }
+                createSegment = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditSegmentDialog(segment: SegmentEntity, onDismiss: () -> Unit, onSave: (String?, String?, Long, Long) -> Unit) {
+    var name by remember(segment.id) { mutableStateOf(segment.name.orEmpty()) }
+    var description by remember(segment.id) { mutableStateOf(segment.description.orEmpty()) }
+    var start by remember(segment.id) { mutableStateOf((segment.startMs / 1000).toString()) }
+    var end by remember(segment.id) { mutableStateOf((segment.endMs / 1000).toString()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل Segment") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("الاسم") }, singleLine = true)
+                OutlinedTextField(description, { description = it }, label = { Text("الوصف") }, singleLine = true)
+                OutlinedTextField(start, { start = it.filter(Char::isDigit) }, label = { Text("البداية بالثواني") }, singleLine = true)
+                OutlinedTextField(end, { end = it.filter(Char::isDigit) }, label = { Text("النهاية بالثواني") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val startMs = (start.toLongOrNull() ?: 0) * 1000
+                val endMs = (end.toLongOrNull() ?: 0) * 1000
+                if (endMs > startMs) onSave(name.trim().ifBlank { null }, description.trim().ifBlank { null }, startMs, endMs)
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
 private fun DashboardScreen() {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -599,7 +756,8 @@ private fun RecentRecordRow(
     onPlayClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     onEditClick: () -> Unit = {},
-    onRelinkClick: () -> Unit = {}
+    onRelinkClick: () -> Unit = {},
+    onOpenClick: () -> Unit = {}
 ) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -625,7 +783,7 @@ private fun RecentRecordRow(
                     tint = if (isFavorite) MaterialTheme.colorScheme.primary else LocalContentColor.current
                 )
             }
-            Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title")
+            IconButton(onClick = onOpenClick) { Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title") }
         }
     }
 }

@@ -14,7 +14,14 @@ interface SegmentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(segment: SegmentEntity): Long
 
+    @Query("UPDATE segments SET name = :name, description = :description, startMs = :startMs, endMs = :endMs, updatedAt = :updatedAt WHERE id = :segmentId")
+    suspend fun update(segmentId: Long, name: String?, description: String?, startMs: Long, endMs: Long, updatedAt: Long)
+
     @Query("DELETE FROM segments WHERE id = :segmentId")
     suspend fun deleteById(segmentId: Long)
+
+    @Query("DELETE FROM segments WHERE id IN (:segmentIds)")
+    suspend fun deleteByIds(segmentIds: List<Long>)
 }
+
 

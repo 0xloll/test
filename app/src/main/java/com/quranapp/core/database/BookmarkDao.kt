@@ -11,11 +11,17 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE recordId = :recordId ORDER BY positionMs ASC")
     fun observeForRecord(recordId: Long): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT COUNT(*) FROM bookmarks WHERE recordId = :recordId")
+    suspend fun countForRecord(recordId: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity): Long
 
     @Query("UPDATE bookmarks SET name = :name WHERE id = :bookmarkId")
     suspend fun updateName(bookmarkId: Long, name: String)
+
+    @Query("DELETE FROM bookmarks WHERE id IN (:bookmarkIds)")
+    suspend fun deleteByIds(bookmarkIds: List<Long>)
 
     @Query("DELETE FROM bookmarks WHERE id = :bookmarkId")
     suspend fun deleteById(bookmarkId: Long)
