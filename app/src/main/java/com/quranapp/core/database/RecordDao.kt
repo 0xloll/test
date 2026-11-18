@@ -20,6 +20,12 @@ interface RecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: RecordEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<RecordEntity>)
+
+    @Query("DELETE FROM records")
+    suspend fun deleteAll()
+
     @Query("UPDATE records SET title = :title, description = :description, updatedAt = :updatedAt WHERE id = :recordId")
     suspend fun updateMetadata(recordId: Long, title: String, description: String?, updatedAt: Long)
 

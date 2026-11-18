@@ -91,6 +91,8 @@ import com.quranapp.core.database.AudioAvailability
 import com.quranapp.core.database.RecordEntity
 import com.quranapp.core.storage.AudioImporter
 import com.quranapp.core.player.AudioPlayerController
+import com.quranapp.core.database.QuranDatabase
+import com.quranapp.core.backup.BackupManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,14 +100,15 @@ class MainActivity : ComponentActivity() {
         val repository = (application as QuranApplication).recordRepository
         val bookmarkRepository = (application as QuranApplication).bookmarkRepository
         val segmentRepository = (application as QuranApplication).segmentRepository
-        setContent { QuranAppShell(repository, bookmarkRepository, segmentRepository) }
+        val database = (application as QuranApplication).database
+        setContent { QuranAppShell(repository, bookmarkRepository, segmentRepository, database) }
     }
 }
 
 // Phase 1 shell: navigation and presentation only; feature data arrives in Phase 2.
 
 @Composable
-private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository) {
+private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository, database: QuranDatabase) {
     var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
     QuranAppTheme(ThemeMode.valueOf(themeMode)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -144,6 +147,7 @@ private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository
                         1 -> LibraryScreen(recordRepository, bookmarkRepository, segmentRepository)
                         else -> SettingsScreen(
                             selectedMode = ThemeMode.valueOf(themeMode),
+                            database = database,
                             onModeSelected = { themeMode = it.name }
                         )
                     }
@@ -988,7 +992,17 @@ private fun PlaceholderScreen(title: String, subtitle: String) {
 }
 
 @Composable
-private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) -> Unit) {
+private fun SettingsScreen(selectedMode: ThemeMode, database: QuranDatabase, onModeSelected: (ThemeMode) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            status = BackupManager.exportSnapshot(context, uri, database).fold({ "تم تصدير النسخة الاحتياطية" }, { "فشل التصدير: ${it.message ?: "خطأ غير معروف"}" })
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pendingRestore = uri }
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.End
@@ -1027,6 +1041,28 @@ private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) 
             text = "النسخ الاحتياطي وإدارة التسجيلات ستتوفر في المراحل التالية.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End
+        )
+        Text("النسخ الاحتياطي", modifier = Modifier.padding(top = 28.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { exportLauncher.launch("quranapp-backup.json") }) { Text("تصدير") }
+            FilledTonalButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/json", "*/*")) }) { Text("استيراد") }
+        }
+        status?.let { Text(it, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    pendingRestore?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("استبدال بيانات التطبيق؟") },
+            text = { Text("سيتم استبدال التسجيلات والـ Bookmarks والـ Segments الحالية. ملفات الصوت لا تدخل في النسخة وستحتاج لإعادة الربط.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        status = BackupManager.restore(context, uri, database).fold({ "تم الاسترجاع. أعد ربط ملفات الصوت يدويًا." }, { "فشل الاسترجاع: ${it.message ?: "ملف غير صالح"}" })
+                        pendingRestore = null
+                    }
+                }) { Text("استبدال واسترجاع") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("إلغاء") } }
         )
     }
 }

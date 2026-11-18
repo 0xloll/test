@@ -14,6 +14,12 @@ interface SegmentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(segment: SegmentEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(segments: List<SegmentEntity>)
+
+    @Query("DELETE FROM segments")
+    suspend fun deleteAll()
+
     @Query("UPDATE segments SET name = :name, description = :description, startMs = :startMs, endMs = :endMs, updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun update(segmentId: Long, name: String?, description: String?, startMs: Long, endMs: Long, updatedAt: Long)
 
