@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quranapp.core.designsystem.QuranAppTheme
+import com.quranapp.core.designsystem.ThemeMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +65,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun QuranAppShell() {
-    QuranAppTheme {
+    var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
+    QuranAppTheme(ThemeMode.valueOf(themeMode)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             var selectedTab by remember { mutableIntStateOf(0) }
             val tabs = listOf("الرئيسية", "التسجيلات", "الإعدادات")
@@ -96,7 +101,10 @@ private fun QuranAppShell() {
                     when (selectedTab) {
                         0 -> DashboardScreen()
                         1 -> PlaceholderScreen("التسجيلات", "هنا ستظهر تسجيلاتك الصوتية.")
-                        else -> PlaceholderScreen("الإعدادات", "الثيم والنسخ الاحتياطي والتفضيلات.")
+                        else -> SettingsScreen(
+                            selectedMode = ThemeMode.valueOf(themeMode),
+                            onModeSelected = { themeMode = it.name }
+                        )
                     }
                 }
             }
@@ -194,4 +202,47 @@ private fun PlaceholderScreen(title: String, subtitle: String) {
     }
 }
 
+@Composable
+private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.End
+    ) {
+        Text("الإعدادات", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            modifier = Modifier.padding(top = 8.dp),
+            text = "الخيارات الأساسية للتطبيق",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            modifier = Modifier.padding(top = 28.dp),
+            text = "المظهر",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        ThemeMode.entries.forEach { mode ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = when (mode) {
+                        ThemeMode.SYSTEM -> "حسب إعدادات الجهاز"
+                        ThemeMode.LIGHT -> "فاتح"
+                        ThemeMode.DARK -> "داكن"
+                    },
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                RadioButton(selected = selectedMode == mode, onClick = { onModeSelected(mode) })
+            }
+        }
+        Text(
+            modifier = Modifier.padding(top = 30.dp),
+            text = "النسخ الاحتياطي وإدارة التسجيلات ستتوفر في المراحل التالية.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End
+        )
+    }
+}
 
