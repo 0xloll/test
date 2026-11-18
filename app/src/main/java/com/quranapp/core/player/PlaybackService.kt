@@ -6,12 +6,11 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
-import androidx.media3.session.MediaLibrarySession
 import androidx.media3.session.MediaSession
 
 class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
-    private var mediaSession: MediaLibrarySession? = null
+    private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -23,10 +22,10 @@ class PlaybackService : MediaLibraryService() {
             setAudioAttributes(audioAttributes, true)
             setHandleAudioBecomingNoisy(true)
         }
-        mediaSession = MediaLibrarySession.Builder(this, player, SessionCallback()).build()
+        mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, SessionCallback()).build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
@@ -42,7 +41,7 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private class SessionCallback : MediaLibrarySession.Callback {
+    private class SessionCallback : MediaLibraryService.MediaLibrarySession.Callback {
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
