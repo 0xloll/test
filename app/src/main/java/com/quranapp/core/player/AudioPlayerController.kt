@@ -62,6 +62,10 @@ class AudioPlayerController(context: Context) {
         controller?.repeatMode = if (enabled) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
     }
 
+    fun stop() {
+        controller?.stop()
+    }
+
     fun release() {
         controller?.release()
         MediaController.releaseFuture(controllerFuture)

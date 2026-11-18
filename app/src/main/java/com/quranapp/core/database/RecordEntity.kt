@@ -16,6 +16,9 @@ data class RecordEntity(
     val durationMs: Long? = null,
     val createdAt: Long,
     val updatedAt: Long,
-    val lastPlayedAt: Long? = null
+    val lastPlayedAt: Long? = null,
+    val deletedAt: Long? = null,
+    val isDeleted: Boolean = false
 )
+
 

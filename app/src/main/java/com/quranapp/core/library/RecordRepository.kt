@@ -55,6 +55,12 @@ class RecordRepository(private val recordDao: RecordDao) {
         recordDao.updatePlayback(recordId, positionMs, durationMs, now, now)
     }
 
+    fun observeDeleted(): Flow<List<RecordEntity>> = recordDao.observeDeleted()
+
+    suspend fun softDelete(record: RecordEntity) = recordDao.softDelete(record.id, System.currentTimeMillis())
+
+    suspend fun restore(record: RecordEntity) = recordDao.restore(record.id, System.currentTimeMillis())
+
     suspend fun delete(recordId: Long) = recordDao.deleteById(recordId)
 }
 

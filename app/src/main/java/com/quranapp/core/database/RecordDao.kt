@@ -8,8 +8,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RecordDao {
-    @Query("SELECT * FROM records ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM records WHERE isDeleted = 0 ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<RecordEntity>>
+
+    @Query("SELECT * FROM records WHERE isDeleted = 1 ORDER BY deletedAt DESC")
+    fun observeDeleted(): Flow<List<RecordEntity>>
 
     @Query("SELECT * FROM records WHERE id = :recordId LIMIT 1")
     fun observeById(recordId: Long): Flow<RecordEntity?>
@@ -31,6 +34,12 @@ interface RecordDao {
 
     @Query("UPDATE records SET lastPositionMs = :positionMs, durationMs = :durationMs, lastPlayedAt = :lastPlayedAt, updatedAt = :updatedAt WHERE id = :recordId")
     suspend fun updatePlayback(recordId: Long, positionMs: Long, durationMs: Long?, lastPlayedAt: Long, updatedAt: Long)
+
+    @Query("UPDATE records SET isDeleted = 1, deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :recordId")
+    suspend fun softDelete(recordId: Long, deletedAt: Long)
+
+    @Query("UPDATE records SET isDeleted = 0, deletedAt = NULL, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun restore(recordId: Long, updatedAt: Long)
 
     @Query("DELETE FROM records WHERE id = :recordId")
     suspend fun deleteById(recordId: Long)

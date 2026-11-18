@@ -6,7 +6,7 @@ import androidx.room.TypeConverters
 
 @Database(
     entities = [RecordEntity::class, BookmarkEntity::class, SegmentEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -15,4 +15,5 @@ abstract class QuranDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun segmentDao(): SegmentDao
 }
+
 

@@ -156,6 +156,7 @@ private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository
 @Composable
 private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
+    val deletedRecords by recordRepository.observeDeleted().collectAsState(initial = emptyList())
     val context = LocalContext.current
     val player = remember { AudioPlayerController(context) }
     var currentRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -171,6 +172,8 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
     var segmentToPlay by remember { mutableStateOf<SegmentEntity?>(null) }
     var createSegmentDialog by remember { mutableStateOf(false) }
     var detailsRecord by remember { mutableStateOf<RecordEntity?>(null) }
+    var showDeleted by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<RecordEntity?>(null) }
     var bookmarkQueue by remember { mutableStateOf<List<BookmarkEntity>>(emptyList()) }
     var bookmarkIndex by remember { mutableStateOf(0) }
     var repeatFullRecord by remember { mutableStateOf(false) }
@@ -302,6 +305,8 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                                 Text("استيراد")
                             }
                             Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = { showDeleted = true }) { Text("المحذوفة") }
+                            Spacer(Modifier.width(8.dp))
                             TextButton(onClick = { favoritesOnly = !favoritesOnly }) {
                                 Icon(
                                     if (favoritesOnly) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
@@ -336,7 +341,8 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                         onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
                         onEditClick = { editingRecord = record },
                         onRelinkClick = { relinkingRecord = record; launcher.launch(arrayOf("audio/*")) },
-                        onOpenClick = { detailsRecord = record }
+                        onOpenClick = { detailsRecord = record },
+                        onDeleteClick = { deleteTarget = record }
                     )
                 }
             }
@@ -471,6 +477,64 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                 }
             }
         )
+    }
+    if (showDeleted) {
+        DeletedRecordsOverlay(
+            records = deletedRecords,
+            onBack = { showDeleted = false },
+            onRestore = { scope.launch { recordRepository.restore(it) } }
+        )
+    }
+    deleteTarget?.let { record ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("حذف التسجيل؟") },
+            text = { Text("سيُزال من مكتبة التطبيق فقط ولن يتم حذف ملف الصوت الأصلي أو الـ Bookmarks أو الـ Segments.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { recordRepository.softDelete(record) }
+                    if (currentRecord?.id == record.id) {
+                        player.stop()
+                        currentRecord = null
+                    }
+                    deleteTarget = null
+                }) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
+private fun DeletedRecordsOverlay(
+    records: List<RecordEntity>,
+    onBack: () -> Unit,
+    onRestore: (RecordEntity) -> Unit
+) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowForward, contentDescription = "رجوع") }
+                Text("التسجيلات المحذوفة", style = MaterialTheme.typography.headlineSmall)
+            }
+            if (records.isEmpty()) {
+                Text("لا توجد تسجيلات محذوفة.", modifier = Modifier.padding(top = 24.dp))
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(records) { record ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(record.title, style = MaterialTheme.typography.titleMedium)
+                                    Text("ملف الصوت والبيانات محفوظة", style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = { onRestore(record) }) { Text("استرجاع") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -832,7 +896,8 @@ private fun RecentRecordRow(
     onFavoriteClick: () -> Unit = {},
     onEditClick: () -> Unit = {},
     onRelinkClick: () -> Unit = {},
-    onOpenClick: () -> Unit = {}
+    onOpenClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {}
 ) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -858,6 +923,7 @@ private fun RecentRecordRow(
                     tint = if (isFavorite) MaterialTheme.colorScheme.primary else LocalContentColor.current
                 )
             }
+            IconButton(onClick = onDeleteClick) { Icon(Icons.Outlined.Delete, contentDescription = "حذف $title") }
             IconButton(onClick = onOpenClick) { Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title") }
         }
     }
