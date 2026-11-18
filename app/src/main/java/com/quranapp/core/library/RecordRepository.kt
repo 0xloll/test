@@ -34,6 +34,22 @@ class RecordRepository(private val recordDao: RecordDao) {
         recordDao.updateFavorite(record.id, isFavorite, System.currentTimeMillis())
     }
 
+    suspend fun relinkAudio(record: RecordEntity, audio: ImportedAudio) {
+        recordDao.updateAudio(
+            recordId = record.id,
+            originalFileName = audio.displayName,
+            audioUri = audio.uri.toString(),
+            audioAvailability = AudioAvailability.AVAILABLE,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun updateAvailability(record: RecordEntity, availability: AudioAvailability) {
+        if (record.audioAvailability != availability) {
+            recordDao.updateAvailability(record.id, availability, System.currentTimeMillis())
+        }
+    }
+
     suspend fun delete(recordId: Long) = recordDao.deleteById(recordId)
 }
 

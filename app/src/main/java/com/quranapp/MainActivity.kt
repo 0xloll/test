@@ -72,6 +72,8 @@ import kotlinx.coroutines.launch
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
+import com.quranapp.core.database.AudioAvailability
+import com.quranapp.core.database.RecordEntity
 import com.quranapp.core.storage.AudioImporter
 
 class MainActivity : ComponentActivity() {
@@ -138,7 +140,8 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
-    var editingRecord by remember { mutableStateOf<com.quranapp.core.database.RecordEntity?>(null) }
+    var editingRecord by remember { mutableStateOf<RecordEntity?>(null) }
+    var relinkingRecord by remember { mutableStateOf<RecordEntity?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -147,8 +150,29 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
         val imported = AudioImporter.import(context, uri)
         if (imported == null) {
             scope.launch { snackbarHostState.showSnackbar("الملف غير مدعوم. اختر MP3 أو M4A.") }
+        } else if (relinkingRecord != null) {
+            val record = relinkingRecord
+            if (record != null) scope.launch { recordRepository.relinkAudio(record, imported) }
+            relinkingRecord = null
         } else {
             scope.launch { recordRepository.addImportedAudio(imported) }
+        }
+    }
+
+    LaunchedEffect(records) {
+        records.forEach { record ->
+            val availability = record.audioUri?.let { uriString ->
+                try {
+                    context.contentResolver.openFileDescriptor(android.net.Uri.parse(uriString), "r")
+                        ?.use { AudioAvailability.AVAILABLE }
+                        ?: AudioAvailability.MISSING
+                } catch (_: SecurityException) {
+                    AudioAvailability.PERMISSION_LOST
+                } catch (_: Exception) {
+                    AudioAvailability.MISSING
+                }
+            } ?: AudioAvailability.UNKNOWN
+            recordRepository.updateAvailability(record, availability)
         }
     }
 
@@ -218,8 +242,10 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
                     RecentRecordRow(
                         title = record.title,
                         isFavorite = record.isFavorite,
+                        availability = record.audioAvailability,
                         onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
-                        onEditClick = { editingRecord = record }
+                        onEditClick = { editingRecord = record },
+                        onRelinkClick = { relinkingRecord = record; launcher.launch(arrayOf("audio/*")) }
                     )
                 }
             }
@@ -333,8 +359,10 @@ private fun SectionHeader(title: String, action: String) {
 private fun RecentRecordRow(
     title: String,
     isFavorite: Boolean = false,
+    availability: AudioAvailability = AudioAvailability.AVAILABLE,
     onFavoriteClick: () -> Unit = {},
-    onEditClick: () -> Unit = {}
+    onEditClick: () -> Unit = {},
+    onRelinkClick: () -> Unit = {}
 ) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -343,7 +371,14 @@ private fun RecentRecordRow(
             }
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text("تسجيل صوتي · متاح", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(
+                    if (availability == AudioAvailability.AVAILABLE) "تسجيل صوتي · متاح" else "التسجيل الأصلي غير موجود",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (availability == AudioAvailability.AVAILABLE) Color.Gray else MaterialTheme.colorScheme.error
+                )
+            }
+            if (availability != AudioAvailability.AVAILABLE) {
+                TextButton(onClick = onRelinkClick) { Text("إعادة ربط") }
             }
             IconButton(onClick = onEditClick) { Icon(Icons.Outlined.Edit, contentDescription = "تعديل $title") }
             IconButton(onClick = onFavoriteClick) {

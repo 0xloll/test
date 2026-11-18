@@ -23,6 +23,12 @@ interface RecordDao {
     @Query("UPDATE records SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :recordId")
     suspend fun updateFavorite(recordId: Long, isFavorite: Boolean, updatedAt: Long)
 
+    @Query("UPDATE records SET originalFileName = :originalFileName, audioUri = :audioUri, audioAvailability = :audioAvailability, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateAudio(recordId: Long, originalFileName: String, audioUri: String, audioAvailability: AudioAvailability, updatedAt: Long)
+
+    @Query("UPDATE records SET audioAvailability = :audioAvailability, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateAvailability(recordId: Long, audioAvailability: AudioAvailability, updatedAt: Long)
+
     @Query("DELETE FROM records WHERE id = :recordId")
     suspend fun deleteById(recordId: Long)
 }
