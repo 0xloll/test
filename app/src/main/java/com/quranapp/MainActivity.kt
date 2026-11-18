@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material3.Card
@@ -75,9 +77,12 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
+import com.quranapp.core.library.BookmarkRepository
+import com.quranapp.core.database.BookmarkEntity
 import com.quranapp.core.database.AudioAvailability
 import com.quranapp.core.database.RecordEntity
 import com.quranapp.core.storage.AudioImporter
@@ -87,14 +92,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as QuranApplication).recordRepository
-        setContent { QuranAppShell(repository) }
+        val bookmarkRepository = (application as QuranApplication).bookmarkRepository
+        setContent { QuranAppShell(repository, bookmarkRepository) }
     }
 }
 
 // Phase 1 shell: navigation and presentation only; feature data arrives in Phase 2.
 
 @Composable
-private fun QuranAppShell(recordRepository: RecordRepository) {
+private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository) {
     var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
     QuranAppTheme(ThemeMode.valueOf(themeMode)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -130,7 +136,7 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
                 ) {
                     when (selectedTab) {
                         0 -> DashboardScreen()
-                        1 -> LibraryScreen(recordRepository)
+                        1 -> LibraryScreen(recordRepository, bookmarkRepository)
                         else -> SettingsScreen(
                             selectedMode = ThemeMode.valueOf(themeMode),
                             onModeSelected = { themeMode = it.name }
@@ -143,7 +149,7 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
 }
 
 @Composable
-private fun LibraryScreen(recordRepository: RecordRepository) {
+private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
     val context = LocalContext.current
     val player = remember { AudioPlayerController(context) }
@@ -151,6 +157,11 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
     var playerPosition by remember { mutableStateOf(0L) }
     var playerDuration by remember { mutableStateOf(0L) }
     var playerIsPlaying by remember { mutableStateOf(false) }
+    var editingBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
+    val bookmarkFlow = remember(currentRecord?.id) {
+        currentRecord?.let { bookmarkRepository.observeForRecord(it.id) } ?: flowOf(emptyList())
+    }
+    val bookmarks by bookmarkFlow.collectAsState(initial = emptyList())
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -284,17 +295,30 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
         )
         currentRecord?.let { record ->
-            PlayerBar(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                title = record.title,
-                isPlaying = playerIsPlaying,
-                positionMs = playerPosition,
-                durationMs = playerDuration,
-                onToggle = { player.toggle(); playerIsPlaying = player.isPlaying },
-                onSeek = { player.seekTo(it); playerPosition = it },
-                onBack = { player.skipBy(-10_000) },
-                onForward = { player.skipBy(10_000) }
-            )
+            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+                BookmarkPanel(
+                    bookmarks = bookmarks,
+                    onJump = { player.seekTo(it.positionMs); playerPosition = it.positionMs },
+                    onEdit = { editingBookmark = it },
+                    onDelete = { scope.launch { bookmarkRepository.delete(it) } }
+                )
+                PlayerBar(
+                    modifier = Modifier,
+                    title = record.title,
+                    isPlaying = playerIsPlaying,
+                    positionMs = playerPosition,
+                    durationMs = playerDuration,
+                    onToggle = { player.toggle(); playerIsPlaying = player.isPlaying },
+                    onSeek = { player.seekTo(it); playerPosition = it },
+                    onBack = { player.skipBy(-10_000) },
+                    onForward = { player.skipBy(10_000) },
+                    onAddBookmark = {
+                        scope.launch {
+                            bookmarkRepository.add(record.id, player.positionMs, "نقطة ${formatTime(player.positionMs)}")
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -308,6 +332,54 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
             }
         )
     }
+    editingBookmark?.let { bookmark ->
+        EditBookmarkDialog(
+            bookmark = bookmark,
+            onDismiss = { editingBookmark = null },
+            onSave = { name ->
+                scope.launch { bookmarkRepository.rename(bookmark, name) }
+                editingBookmark = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun BookmarkPanel(
+    bookmarks: List<BookmarkEntity>,
+    onJump: (BookmarkEntity) -> Unit,
+    onEdit: (BookmarkEntity) -> Unit,
+    onDelete: (BookmarkEntity) -> Unit
+) {
+    if (bookmarks.isEmpty()) return
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text("نقاط الحفظ", style = MaterialTheme.typography.labelLarge)
+            bookmarks.takeLast(3).forEach { bookmark ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onJump(bookmark) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.BookmarkBorder, contentDescription = null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("${bookmark.name} · ${formatTime(bookmark.positionMs)}", maxLines = 1)
+                    }
+                    IconButton(onClick = { onEdit(bookmark) }) { Icon(Icons.Outlined.Edit, contentDescription = "تعديل النقطة") }
+                    IconButton(onClick = { onDelete(bookmark) }) { Icon(Icons.Outlined.Delete, contentDescription = "حذف النقطة") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditBookmarkDialog(bookmark: BookmarkEntity, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember(bookmark.id) { mutableStateOf(bookmark.name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل Bookmark") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim()) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
@@ -446,7 +518,8 @@ private fun PlayerBar(
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
     onBack: () -> Unit,
-    onForward: () -> Unit
+    onForward: () -> Unit,
+    onAddBookmark: () -> Unit
 ) {
     val safeDuration = durationMs.coerceAtLeast(1)
     Card(modifier = modifier.fillMaxWidth().padding(10.dp)) {
@@ -459,6 +532,7 @@ private fun PlayerBar(
                 enabled = durationMs > 0
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                IconButton(onClick = onAddBookmark) { Icon(Icons.Outlined.BookmarkBorder, contentDescription = "حفظ Bookmark") }
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.Replay10, contentDescription = "رجوع عشر ثوان") }
                 IconButton(onClick = onToggle) { Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "تشغيل وإيقاف") }
                 IconButton(onClick = onForward) { Icon(Icons.Outlined.Forward10, contentDescription = "تقديم عشر ثوان") }

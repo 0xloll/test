@@ -14,7 +14,11 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity): Long
 
+    @Query("UPDATE bookmarks SET name = :name WHERE id = :bookmarkId")
+    suspend fun updateName(bookmarkId: Long, name: String)
+
     @Query("DELETE FROM bookmarks WHERE id = :bookmarkId")
     suspend fun deleteById(bookmarkId: Long)
 }
+
 
