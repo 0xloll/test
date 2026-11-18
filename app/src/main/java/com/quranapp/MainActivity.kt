@@ -415,14 +415,14 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
         SegmentRepeatDialog(
             segment = segment,
             onDismiss = { segmentToPlay = null },
-            onConfirm = { repeats ->
+            onConfirm = { repeats, infinite ->
                 currentRecord?.let { record ->
                     if (player.playSegment(record, segment)) {
                         activeSegment = segment
                         activeSegmentQueue = listOf(segment)
                         activeSegmentIndex = 0
                         segmentRepeatsRemaining = repeats
-                        segmentInfinite = false
+                        segmentInfinite = infinite
                         bookmarkQueue = emptyList()
                         currentRecord = record
                     }
@@ -535,13 +535,22 @@ private fun SegmentPanel(
 }
 
 @Composable
-private fun SegmentRepeatDialog(segment: SegmentEntity, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+private fun SegmentRepeatDialog(segment: SegmentEntity, onDismiss: () -> Unit, onConfirm: (Int, Boolean) -> Unit) {
     var repeats by remember(segment.id) { mutableStateOf("1") }
+    var infinite by remember(segment.id) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تشغيل المقطع") },
-        text = { OutlinedTextField(value = repeats, onValueChange = { repeats = it.filter(Char::isDigit) }, label = { Text("عدد مرات التكرار") }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { onConfirm(repeats.toIntOrNull()?.coerceAtLeast(1) ?: 1) }) { Text("تشغيل") } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = repeats, onValueChange = { repeats = it.filter(Char::isDigit) }, label = { Text("عدد مرات التكرار") }, singleLine = true, enabled = !infinite)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = infinite, onCheckedChange = { infinite = it })
+                    Text("تكرار مستمر")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(repeats.toIntOrNull()?.coerceAtLeast(1) ?: 1, infinite) }) { Text("تشغيل") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
