@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,18 +56,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
+import com.quranapp.core.library.RecordRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { QuranAppShell() }
+        val repository = (application as QuranApplication).recordRepository
+        setContent { QuranAppShell(repository) }
     }
 }
 
 // Phase 1 shell: navigation and presentation only; feature data arrives in Phase 2.
 
 @Composable
-private fun QuranAppShell() {
+private fun QuranAppShell(recordRepository: RecordRepository) {
     var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
     QuranAppTheme(ThemeMode.valueOf(themeMode)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -102,7 +105,7 @@ private fun QuranAppShell() {
                 ) {
                     when (selectedTab) {
                         0 -> DashboardScreen()
-                        1 -> PlaceholderScreen("التسجيلات", "هنا ستظهر تسجيلاتك الصوتية.")
+                        1 -> LibraryScreen(recordRepository)
                         else -> SettingsScreen(
                             selectedMode = ThemeMode.valueOf(themeMode),
                             onModeSelected = { themeMode = it.name }
@@ -110,6 +113,22 @@ private fun QuranAppShell() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(recordRepository: RecordRepository) {
+    val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
+    if (records.isEmpty()) {
+        PlaceholderScreen("التسجيلات", "لم تضف أي تسجيل بعد. سيظهر زر الاستيراد هنا في الخطوة التالية.")
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(records) { record -> RecentRecordRow(record.title) }
         }
     }
 }
@@ -247,5 +266,4 @@ private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) 
         )
     }
 }
-
 
