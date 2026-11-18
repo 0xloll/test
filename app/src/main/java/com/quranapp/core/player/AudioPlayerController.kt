@@ -54,6 +54,14 @@ class AudioPlayerController(context: Context) {
         seekTo(positionMs + deltaMs)
     }
 
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
+    }
+
+    fun setRepeatOne(enabled: Boolean) {
+        controller?.repeatMode = if (enabled) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
+    }
+
     fun release() {
         controller?.release()
         MediaController.releaseFuture(controllerFuture)

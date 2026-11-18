@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -163,10 +164,17 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
     var playerIsPlaying by remember { mutableStateOf(false) }
     var editingBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
     var activeSegment by remember { mutableStateOf<SegmentEntity?>(null) }
+    var activeSegmentQueue by remember { mutableStateOf<List<SegmentEntity>>(emptyList()) }
+    var activeSegmentIndex by remember { mutableStateOf(0) }
     var segmentRepeatsRemaining by remember { mutableStateOf(0) }
+    var segmentInfinite by remember { mutableStateOf(false) }
     var segmentToPlay by remember { mutableStateOf<SegmentEntity?>(null) }
     var createSegmentDialog by remember { mutableStateOf(false) }
     var detailsRecord by remember { mutableStateOf<RecordEntity?>(null) }
+    var bookmarkQueue by remember { mutableStateOf<List<BookmarkEntity>>(emptyList()) }
+    var bookmarkIndex by remember { mutableStateOf(0) }
+    var repeatFullRecord by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableStateOf(1f) }
     val bookmarkFlow = remember(currentRecord?.id) {
         currentRecord?.let { bookmarkRepository.observeForRecord(it.id) } ?: flowOf(emptyList())
     }
@@ -206,15 +214,26 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
             }
             activeSegment?.let { segment ->
                 if (player.isPlaying && player.positionMs >= segment.endMs) {
-                    if (segmentRepeatsRemaining > 1) {
-                        segmentRepeatsRemaining -= 1
+                    if (segmentInfinite || segmentRepeatsRemaining > 1) {
+                        if (!segmentInfinite) segmentRepeatsRemaining -= 1
                         player.seekTo(segment.startMs)
+                    } else if (activeSegmentIndex + 1 < activeSegmentQueue.size) {
+                        activeSegmentIndex += 1
+                        val next = activeSegmentQueue[activeSegmentIndex]
+                        activeSegment = next
+                        segmentRepeatsRemaining = 1
+                        player.seekTo(next.startMs)
                     } else {
                         player.toggle()
                         activeSegment = null
+                        activeSegmentQueue = emptyList()
                         segmentRepeatsRemaining = 0
                     }
                 }
+            }
+            if (bookmarkQueue.size > 1 && bookmarkIndex + 1 < bookmarkQueue.size && player.positionMs >= bookmarkQueue[bookmarkIndex + 1].positionMs) {
+                bookmarkIndex += 1
+                player.seekTo(bookmarkQueue[bookmarkIndex].positionMs)
             }
             delay(1000)
         }
@@ -305,7 +324,13 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                         isFavorite = record.isFavorite,
                         availability = record.audioAvailability,
                         onPlayClick = {
-                            if (player.play(record)) currentRecord = record
+                            if (player.play(record)) {
+                                currentRecord = record
+                                activeSegment = null
+                                activeSegmentQueue = emptyList()
+                                bookmarkQueue = emptyList()
+                                player.setRepeatOne(repeatFullRecord)
+                            }
                             else scope.launch { snackbarHostState.showSnackbar("لا يمكن تشغيل هذا التسجيل") }
                         },
                         onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
@@ -348,7 +373,19 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                             bookmarkRepository.add(record.id, player.positionMs, "نقطة ${formatTime(player.positionMs)}")
                         }
                     },
-                    onCreateSegment = { createSegmentDialog = true }
+                    onCreateSegment = { createSegmentDialog = true },
+                    repeatEnabled = repeatFullRecord,
+                    speed = playbackSpeed,
+                    onRepeatToggle = { repeatFullRecord = !repeatFullRecord; player.setRepeatOne(repeatFullRecord) },
+                    onSpeedCycle = {
+                        playbackSpeed = when (playbackSpeed) {
+                            1f -> 1.25f
+                            1.25f -> 1.5f
+                            1.5f -> 0.75f
+                            else -> 1f
+                        }
+                        player.setSpeed(playbackSpeed)
+                    }
                 )
             }
         }
@@ -382,7 +419,11 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                 currentRecord?.let { record ->
                     if (player.playSegment(record, segment)) {
                         activeSegment = segment
+                        activeSegmentQueue = listOf(segment)
+                        activeSegmentIndex = 0
                         segmentRepeatsRemaining = repeats
+                        segmentInfinite = false
+                        bookmarkQueue = emptyList()
                         currentRecord = record
                     }
                 }
@@ -407,7 +448,28 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
             bookmarkRepository = bookmarkRepository,
             segmentRepository = segmentRepository,
             player = player,
-            onBack = { detailsRecord = null }
+            onBack = { detailsRecord = null },
+            onPlayBookmarks = { selected ->
+                if (selected.isNotEmpty() && player.play(record)) {
+                    currentRecord = record
+                    bookmarkQueue = selected.sortedBy { it.positionMs }
+                    bookmarkIndex = 0
+                    player.seekTo(bookmarkQueue.first().positionMs)
+                    activeSegment = null
+                    activeSegmentQueue = emptyList()
+                }
+            },
+            onPlaySegments = { selected, repeats, infinite ->
+                if (selected.isNotEmpty() && player.playSegment(record, selected.first())) {
+                    currentRecord = record
+                    activeSegmentQueue = selected.sortedBy { it.startMs }
+                    activeSegmentIndex = 0
+                    activeSegment = activeSegmentQueue.first()
+                    segmentRepeatsRemaining = repeats
+                    segmentInfinite = infinite
+                    bookmarkQueue = emptyList()
+                }
+            }
         )
     }
 }
@@ -544,7 +606,9 @@ private fun RecordDetailsScreen(
     bookmarkRepository: BookmarkRepository,
     segmentRepository: SegmentRepository,
     player: AudioPlayerController,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onPlayBookmarks: (List<BookmarkEntity>) -> Unit,
+    onPlaySegments: (List<SegmentEntity>, Int, Boolean) -> Unit
 ) {
     var selectedTab by rememberSaveable(record.id) { mutableIntStateOf(0) }
     var selectedBookmarks by remember(record.id) { mutableStateOf(setOf<Long>()) }
@@ -577,6 +641,7 @@ private fun RecordDetailsScreen(
                         Text("إضافة Bookmark")
                     }
                     if (selectedBookmarks.isNotEmpty()) {
+                        TextButton(onClick = { onPlayBookmarks(bookmarks.filter { it.id in selectedBookmarks }) }) { Text("تشغيل المحدد") }
                         TextButton(onClick = {
                             scope.launch { bookmarkRepository.deleteAll(bookmarks.filter { it.id in selectedBookmarks }) }
                             selectedBookmarks = emptySet()
@@ -605,6 +670,7 @@ private fun RecordDetailsScreen(
                         Text("إضافة Segment")
                     }
                     if (selectedSegments.isNotEmpty()) {
+                        TextButton(onClick = { onPlaySegments(segments.filter { it.id in selectedSegments }, 1, false) }) { Text("تشغيل المحدد") }
                         TextButton(onClick = {
                             scope.launch { segmentRepository.deleteAll(segments.filter { it.id in selectedSegments }) }
                             selectedSegments = emptySet()
@@ -618,7 +684,7 @@ private fun RecordDetailsScreen(
                                 checked = segment.id in selectedSegments,
                                 onCheckedChange = { checked -> selectedSegments = if (checked) selectedSegments + segment.id else selectedSegments - segment.id }
                             )
-                            TextButton(onClick = { player.playSegment(record, segment) }, modifier = Modifier.weight(1f)) {
+                            TextButton(onClick = { onPlaySegments(listOf(segment), 1, false) }, modifier = Modifier.weight(1f)) {
                                 Text("${segment.name ?: "Segment"} · ${formatTime(segment.startMs)} - ${formatTime(segment.endMs)}")
                             }
                             IconButton(onClick = { scope.launch { segmentRepository.duplicate(segment) } }) { Icon(Icons.Outlined.Add, contentDescription = "نسخ") }
@@ -800,7 +866,11 @@ private fun PlayerBar(
     onBack: () -> Unit,
     onForward: () -> Unit,
     onAddBookmark: () -> Unit,
-    onCreateSegment: () -> Unit
+    onCreateSegment: () -> Unit,
+    repeatEnabled: Boolean,
+    speed: Float,
+    onRepeatToggle: () -> Unit,
+    onSpeedCycle: () -> Unit
 ) {
     val safeDuration = durationMs.coerceAtLeast(1)
     Card(modifier = modifier.fillMaxWidth().padding(10.dp)) {
@@ -815,9 +885,13 @@ private fun PlayerBar(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 IconButton(onClick = onAddBookmark) { Icon(Icons.Outlined.BookmarkBorder, contentDescription = "حفظ Bookmark") }
                 TextButton(onClick = onCreateSegment) { Text("مقطع") }
+                IconButton(onClick = onRepeatToggle) {
+                    Icon(Icons.Outlined.Repeat, contentDescription = "تكرار التسجيل", tint = if (repeatEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                }
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.Replay10, contentDescription = "رجوع عشر ثوان") }
                 IconButton(onClick = onToggle) { Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "تشغيل وإيقاف") }
                 IconButton(onClick = onForward) { Icon(Icons.Outlined.Forward10, contentDescription = "تقديم عشر ثوان") }
+                TextButton(onClick = onSpeedCycle) { Text("${speed}x") }
                 Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", style = MaterialTheme.typography.labelSmall)
             }
         }
