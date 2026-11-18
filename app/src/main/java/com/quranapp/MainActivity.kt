@@ -145,7 +145,8 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
 @Composable
 private fun LibraryScreen(recordRepository: RecordRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
-    val player = remember { AudioPlayerController(LocalContext.current) }
+    val context = LocalContext.current
+    val player = remember { AudioPlayerController(context) }
     var currentRecord by remember { mutableStateOf<RecordEntity?>(null) }
     var playerPosition by remember { mutableStateOf(0L) }
     var playerDuration by remember { mutableStateOf(0L) }
@@ -154,7 +155,6 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<RecordEntity?>(null) }
     var relinkingRecord by remember { mutableStateOf<RecordEntity?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
