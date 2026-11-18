@@ -3,7 +3,7 @@
 An offline-first native Android app for organizing imported audio recordings and supporting Quran memorization and revision through independent Bookmarks and Segments.
 
 ## Current phase
-**Requirements and design documentation only.** No Android code or build should be created until the user explicitly approves implementation.
+Implementation is active through the audio engine, timestamp Bookmarks, repeatable Segments, and the first background playback service integration. The latest CI build is the source for the installable debug APK; device QA is still pending.
 
 ## Documentation map
 - `AGENTS.md` — permanent instructions for Codex.
@@ -25,3 +25,4 @@ Codex Local edits source files on the user's computer. GitHub stores the reposit
 - Do not upload audio files to GitHub.
 - Keep the repository private.
 - Never commit secrets, signing keys, keystores, passwords, or personal audio.
+

@@ -20,7 +20,7 @@ This plan combines the original product roadmap with the implementation review. 
 ### 3A — Foreground playback — complete
 - Media3 full-record playback, progress, seek, resume position, and basic segment playback.
 
-### 3B — System playback integration — next
+### 3B — System playback integration — CI complete; device QA pending
 - Foreground media service, MediaSession, notification, lock-screen/headset controls, audio focus, interruption handling, and safe stop behavior.
 
 ## Phase 4 — Bookmarks
