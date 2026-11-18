@@ -29,6 +29,9 @@ interface RecordDao {
     @Query("UPDATE records SET audioAvailability = :audioAvailability, updatedAt = :updatedAt WHERE id = :recordId")
     suspend fun updateAvailability(recordId: Long, audioAvailability: AudioAvailability, updatedAt: Long)
 
+    @Query("UPDATE records SET lastPositionMs = :positionMs, durationMs = :durationMs, lastPlayedAt = :lastPlayedAt, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updatePlayback(recordId: Long, positionMs: Long, durationMs: Long?, lastPlayedAt: Long, updatedAt: Long)
+
     @Query("DELETE FROM records WHERE id = :recordId")
     suspend fun deleteById(recordId: Long)
 }

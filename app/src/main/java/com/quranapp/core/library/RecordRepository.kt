@@ -50,6 +50,11 @@ class RecordRepository(private val recordDao: RecordDao) {
         }
     }
 
+    suspend fun updatePlayback(recordId: Long, positionMs: Long, durationMs: Long?) {
+        val now = System.currentTimeMillis()
+        recordDao.updatePlayback(recordId, positionMs, durationMs, now, now)
+    }
+
     suspend fun delete(recordId: Long) = recordDao.deleteById(recordId)
 }
 

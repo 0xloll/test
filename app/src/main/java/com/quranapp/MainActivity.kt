@@ -25,9 +25,12 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -40,6 +43,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,12 +74,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.quranapp.core.designsystem.QuranAppTheme
 import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
 import com.quranapp.core.database.AudioAvailability
 import com.quranapp.core.database.RecordEntity
 import com.quranapp.core.storage.AudioImporter
+import com.quranapp.core.player.AudioPlayerController
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,6 +145,11 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
 @Composable
 private fun LibraryScreen(recordRepository: RecordRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
+    val player = remember { AudioPlayerController(LocalContext.current) }
+    var currentRecord by remember { mutableStateOf<RecordEntity?>(null) }
+    var playerPosition by remember { mutableStateOf(0L) }
+    var playerDuration by remember { mutableStateOf(0L) }
+    var playerIsPlaying by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -156,6 +168,19 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
             relinkingRecord = null
         } else {
             scope.launch { recordRepository.addImportedAudio(imported) }
+        }
+    }
+
+    DisposableEffect(Unit) { onDispose { player.release() } }
+    LaunchedEffect(currentRecord?.id) {
+        while (currentRecord != null) {
+            playerPosition = player.positionMs
+            playerDuration = player.durationMs
+            playerIsPlaying = player.isPlaying
+            currentRecord?.let { record ->
+                recordRepository.updatePlayback(record.id, playerPosition, playerDuration.takeIf { it > 0 })
+            }
+            delay(1000)
         }
     }
 
@@ -243,6 +268,10 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
                         title = record.title,
                         isFavorite = record.isFavorite,
                         availability = record.audioAvailability,
+                        onPlayClick = {
+                            if (player.play(record)) currentRecord = record
+                            else scope.launch { snackbarHostState.showSnackbar("لا يمكن تشغيل هذا التسجيل") }
+                        },
                         onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
                         onEditClick = { editingRecord = record },
                         onRelinkClick = { relinkingRecord = record; launcher.launch(arrayOf("audio/*")) }
@@ -254,6 +283,19 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
         )
+        currentRecord?.let { record ->
+            PlayerBar(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                title = record.title,
+                isPlaying = playerIsPlaying,
+                positionMs = playerPosition,
+                durationMs = playerDuration,
+                onToggle = { player.toggle(); playerIsPlaying = player.isPlaying },
+                onSeek = { player.seekTo(it); playerPosition = it },
+                onBack = { player.skipBy(-10_000) },
+                onForward = { player.skipBy(10_000) }
+            )
+        }
     }
 
     editingRecord?.let { record ->
@@ -360,6 +402,7 @@ private fun RecentRecordRow(
     title: String,
     isFavorite: Boolean = false,
     availability: AudioAvailability = AudioAvailability.AVAILABLE,
+    onPlayClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     onEditClick: () -> Unit = {},
     onRelinkClick: () -> Unit = {}
@@ -367,7 +410,7 @@ private fun RecentRecordRow(
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(42.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primary.copy(alpha = .12f)) {
-                IconButton(onClick = {}) { Icon(Icons.Outlined.PlayArrow, contentDescription = "تشغيل $title") }
+                IconButton(onClick = onPlayClick) { Icon(Icons.Outlined.PlayArrow, contentDescription = "تشغيل $title") }
             }
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -391,6 +434,43 @@ private fun RecentRecordRow(
             Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title")
         }
     }
+}
+
+@Composable
+private fun PlayerBar(
+    modifier: Modifier,
+    title: String,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onToggle: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit
+) {
+    val safeDuration = durationMs.coerceAtLeast(1)
+    Card(modifier = modifier.fillMaxWidth().padding(10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Slider(
+                value = positionMs.coerceIn(0, safeDuration).toFloat(),
+                onValueChange = { onSeek(it.toLong()) },
+                valueRange = 0f..safeDuration.toFloat(),
+                enabled = durationMs > 0
+            )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                IconButton(onClick = onBack) { Icon(Icons.Outlined.Replay10, contentDescription = "رجوع عشر ثوان") }
+                IconButton(onClick = onToggle) { Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "تشغيل وإيقاف") }
+                IconButton(onClick = onForward) { Icon(Icons.Outlined.Forward10, contentDescription = "تقديم عشر ثوان") }
+                Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0)
+    return "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 @Composable
