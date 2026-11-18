@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.quranapp.core.database.QuranDatabase
 import com.quranapp.core.library.RecordRepository
 import com.quranapp.core.library.BookmarkRepository
+import com.quranapp.core.library.SegmentRepository
 
 class QuranApplication : Application() {
     val database: QuranDatabase by lazy {
@@ -17,6 +18,10 @@ class QuranApplication : Application() {
 
     val bookmarkRepository: BookmarkRepository by lazy {
         BookmarkRepository(database.bookmarkDao())
+    }
+
+    val segmentRepository: SegmentRepository by lazy {
+        SegmentRepository(database.segmentDao())
     }
 }
 

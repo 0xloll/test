@@ -83,6 +83,8 @@ import com.quranapp.core.designsystem.ThemeMode
 import com.quranapp.core.library.RecordRepository
 import com.quranapp.core.library.BookmarkRepository
 import com.quranapp.core.database.BookmarkEntity
+import com.quranapp.core.database.SegmentEntity
+import com.quranapp.core.library.SegmentRepository
 import com.quranapp.core.database.AudioAvailability
 import com.quranapp.core.database.RecordEntity
 import com.quranapp.core.storage.AudioImporter
@@ -93,14 +95,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val repository = (application as QuranApplication).recordRepository
         val bookmarkRepository = (application as QuranApplication).bookmarkRepository
-        setContent { QuranAppShell(repository, bookmarkRepository) }
+        val segmentRepository = (application as QuranApplication).segmentRepository
+        setContent { QuranAppShell(repository, bookmarkRepository, segmentRepository) }
     }
 }
 
 // Phase 1 shell: navigation and presentation only; feature data arrives in Phase 2.
 
 @Composable
-private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository) {
+private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository) {
     var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
     QuranAppTheme(ThemeMode.valueOf(themeMode)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -136,7 +139,7 @@ private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository
                 ) {
                     when (selectedTab) {
                         0 -> DashboardScreen()
-                        1 -> LibraryScreen(recordRepository, bookmarkRepository)
+                        1 -> LibraryScreen(recordRepository, bookmarkRepository, segmentRepository)
                         else -> SettingsScreen(
                             selectedMode = ThemeMode.valueOf(themeMode),
                             onModeSelected = { themeMode = it.name }
@@ -149,7 +152,7 @@ private fun QuranAppShell(recordRepository: RecordRepository, bookmarkRepository
 }
 
 @Composable
-private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository) {
+private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository: BookmarkRepository, segmentRepository: SegmentRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
     val context = LocalContext.current
     val player = remember { AudioPlayerController(context) }
@@ -158,10 +161,18 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
     var playerDuration by remember { mutableStateOf(0L) }
     var playerIsPlaying by remember { mutableStateOf(false) }
     var editingBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
+    var activeSegment by remember { mutableStateOf<SegmentEntity?>(null) }
+    var segmentRepeatsRemaining by remember { mutableStateOf(0) }
+    var segmentToPlay by remember { mutableStateOf<SegmentEntity?>(null) }
+    var createSegmentDialog by remember { mutableStateOf(false) }
     val bookmarkFlow = remember(currentRecord?.id) {
         currentRecord?.let { bookmarkRepository.observeForRecord(it.id) } ?: flowOf(emptyList())
     }
     val bookmarks by bookmarkFlow.collectAsState(initial = emptyList())
+    val segmentFlow = remember(currentRecord?.id) {
+        currentRecord?.let { segmentRepository.observeForRecord(it.id) } ?: flowOf(emptyList())
+    }
+    val segments by segmentFlow.collectAsState(initial = emptyList())
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -190,6 +201,18 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
             playerIsPlaying = player.isPlaying
             currentRecord?.let { record ->
                 recordRepository.updatePlayback(record.id, playerPosition, playerDuration.takeIf { it > 0 })
+            }
+            activeSegment?.let { segment ->
+                if (player.isPlaying && player.positionMs >= segment.endMs) {
+                    if (segmentRepeatsRemaining > 1) {
+                        segmentRepeatsRemaining -= 1
+                        player.seekTo(segment.startMs)
+                    } else {
+                        player.toggle()
+                        activeSegment = null
+                        segmentRepeatsRemaining = 0
+                    }
+                }
             }
             delay(1000)
         }
@@ -302,6 +325,11 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                     onEdit = { editingBookmark = it },
                     onDelete = { scope.launch { bookmarkRepository.delete(it) } }
                 )
+                SegmentPanel(
+                    segments = segments,
+                    onPlay = { segmentToPlay = it },
+                    onDelete = { scope.launch { segmentRepository.delete(it) } }
+                )
                 PlayerBar(
                     modifier = Modifier,
                     title = record.title,
@@ -316,7 +344,8 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
                         scope.launch {
                             bookmarkRepository.add(record.id, player.positionMs, "نقطة ${formatTime(player.positionMs)}")
                         }
-                    }
+                    },
+                    onCreateSegment = { createSegmentDialog = true }
                 )
             }
         }
@@ -339,6 +368,33 @@ private fun LibraryScreen(recordRepository: RecordRepository, bookmarkRepository
             onSave = { name ->
                 scope.launch { bookmarkRepository.rename(bookmark, name) }
                 editingBookmark = null
+            }
+        )
+    }
+    segmentToPlay?.let { segment ->
+        SegmentRepeatDialog(
+            segment = segment,
+            onDismiss = { segmentToPlay = null },
+            onConfirm = { repeats ->
+                currentRecord?.let { record ->
+                    if (player.playSegment(record, segment)) {
+                        activeSegment = segment
+                        segmentRepeatsRemaining = repeats
+                        currentRecord = record
+                    }
+                }
+                segmentToPlay = null
+            }
+        )
+    }
+    if (createSegmentDialog && currentRecord != null) {
+        CreateSegmentDialog(
+            startMs = player.positionMs,
+            durationMs = player.durationMs,
+            onDismiss = { createSegmentDialog = false },
+            onCreate = { startMs, endMs, name ->
+                scope.launch { segmentRepository.add(currentRecord!!.id, startMs, endMs, name) }
+                createSegmentDialog = false
             }
         )
     }
@@ -378,6 +434,72 @@ private fun EditBookmarkDialog(bookmark: BookmarkEntity, onDismiss: () -> Unit, 
         title = { Text("تعديل Bookmark") },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم") }, singleLine = true) },
         confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim()) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun SegmentPanel(
+    segments: List<SegmentEntity>,
+    onPlay: (SegmentEntity) -> Unit,
+    onDelete: (SegmentEntity) -> Unit
+) {
+    if (segments.isEmpty()) return
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text("المقاطع", style = MaterialTheme.typography.labelLarge)
+            segments.forEach { segment ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onPlay(segment) }, modifier = Modifier.weight(1f)) {
+                        Text("${segment.name ?: "مقطع"} · ${formatTime(segment.startMs)} - ${formatTime(segment.endMs)}", maxLines = 1)
+                    }
+                    IconButton(onClick = { onDelete(segment) }) { Icon(Icons.Outlined.Delete, contentDescription = "حذف المقطع") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentRepeatDialog(segment: SegmentEntity, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+    var repeats by remember(segment.id) { mutableStateOf("1") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تشغيل المقطع") },
+        text = { OutlinedTextField(value = repeats, onValueChange = { repeats = it.filter(Char::isDigit) }, label = { Text("عدد مرات التكرار") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onConfirm(repeats.toIntOrNull()?.coerceAtLeast(1) ?: 1) }) { Text("تشغيل") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun CreateSegmentDialog(
+    startMs: Long,
+    durationMs: Long,
+    onDismiss: () -> Unit,
+    onCreate: (Long, Long, String?) -> Unit
+) {
+    var start by remember { mutableStateOf((startMs / 1000).toString()) }
+    var end by remember { mutableStateOf(((startMs + 30_000).coerceAtMost(durationMs.coerceAtLeast(startMs + 1)) / 1000).toString()) }
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إنشاء Segment") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("الأوقات بالثواني", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = start, onValueChange = { start = it.filter(Char::isDigit) }, label = { Text("البداية") }, singleLine = true)
+                OutlinedTextField(value = end, onValueChange = { end = it.filter(Char::isDigit) }, label = { Text("النهاية") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم اختياري") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val startValue = (start.toLongOrNull() ?: 0) * 1000
+                val endValue = (end.toLongOrNull() ?: 0) * 1000
+                if (endValue > startValue) onCreate(startValue, endValue, name.trim().ifBlank { null })
+            }) { Text("حفظ") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
@@ -519,7 +641,8 @@ private fun PlayerBar(
     onSeek: (Long) -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
-    onAddBookmark: () -> Unit
+    onAddBookmark: () -> Unit,
+    onCreateSegment: () -> Unit
 ) {
     val safeDuration = durationMs.coerceAtLeast(1)
     Card(modifier = modifier.fillMaxWidth().padding(10.dp)) {
@@ -533,6 +656,7 @@ private fun PlayerBar(
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 IconButton(onClick = onAddBookmark) { Icon(Icons.Outlined.BookmarkBorder, contentDescription = "حفظ Bookmark") }
+                TextButton(onClick = onCreateSegment) { Text("مقطع") }
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.Replay10, contentDescription = "رجوع عشر ثوان") }
                 IconButton(onClick = onToggle) { Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "تشغيل وإيقاف") }
                 IconButton(onClick = onForward) { Icon(Icons.Outlined.Forward10, contentDescription = "تقديم عشر ثوان") }
