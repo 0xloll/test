@@ -1,110 +1,71 @@
 # Implementation Plan
 
-## Phase 0 — Product and design lock
-Deliverables:
-- Review this documentation package.
-- Resolve only genuine blocking ambiguities.
-- Approve screen map and design tokens.
-- No code yet.
+This plan combines the original product roadmap with the implementation review. A phase is complete only after its CI build succeeds; device behavior remains part of QA.
 
-## Phase 1 — Android project foundation
-- Create native Kotlin/Compose project.
-- Configure package/application ID.
-- Set up theme system, RTL, navigation, and design tokens.
-- Add basic app shell and empty states.
-- Add GitHub Actions debug APK workflow early, so build delivery is proven before feature work.
+## Phase 0 — Product and design lock — complete
+- Review product, architecture, data, playback, backup, UI, and test specifications.
+- Confirm timestamp Bookmarks, independent time-range Segments, pointer-only audio ownership, delete/restore semantics, and offline-first scope.
 
-Acceptance:
-- CI builds and publishes installable debug APK.
-- App launches on a physical Android phone.
-- Light/Dark/System themes work.
+## Phase 1 — Android foundation — complete
+- Native Kotlin/Compose project, RTL shell, theme modes, navigation, and GitHub Actions APK workflow.
 
-## Phase 2 — Local data and library
-- Room schema and migrations.
-- Record repository/use cases.
-- SAF import and persisted URI permission.
-- Library list, title/description editing, favorite, search, multi-select.
-- Missing audio state and manual relink.
-
-Acceptance:
-- Import MP3/M4A from phone.
-- Metadata survives app restart.
-- Search and favorites work offline.
-- Missing source does not erase metadata.
+## Phase 2 — Local data and library — complete with follow-up polish
+- Room entities/DAOs/repositories.
+- SAF MP3/M4A import with URI persistence.
+- Library search, title/description editing, favorites, missing-audio detection, and manual relink.
+- Follow-up: DataStore persistence, multi-select, and Record Details screen.
 
 ## Phase 3 — Audio engine
-- Media3 playback.
-- Full-record playback.
-- Player UI and progress.
-- Resume position.
-- Foreground media service, notification, lock screen, headset controls.
-- Audio focus and interruption behavior.
 
-Acceptance:
-- Playback works foreground/background.
-- Resume works after app restart.
-- No uncontrolled playback after stop.
+### 3A — Foreground playback — complete
+- Media3 full-record playback, progress, seek, resume position, and basic segment playback.
+
+### 3B — System playback integration — next
+- Foreground media service, MediaSession, notification, lock-screen/headset controls, audio focus, interruption handling, and safe stop behavior.
 
 ## Phase 4 — Bookmarks
-- Quick add at current position.
-- Sequential default naming.
-- Rename only.
-- Individual and multi-delete.
-- Single and multi-selection playback in timeline order.
 
-Acceptance:
-- Timestamp stays unchanged when renaming.
-- Selection order does not affect playback order.
-- Bookmark operations never mutate Segments.
+### 4A — Timestamp Bookmark core — complete
+- Quick add at current position, rename, jump, delete, and Room persistence.
+
+### 4B — Bookmark product completion — planned
+- Sequential default names.
+- Full bookmark list in the Record Details Bookmarks tab.
+- Multi-select, multi-delete, and ordered group playback.
+- Preserve timestamp immutability when renaming.
 
 ## Phase 5 — Segments
-- Bottom-sheet creation using time positions.
-- Edit name, description, start, end.
-- Duplicate.
-- Individual and multi-delete.
-- Single/group playback and repeat.
 
-Acceptance:
-- Valid range enforcement.
-- Group plays in timeline order.
-- Segment operations never mutate Bookmarks.
+### 5A — Segment core — complete
+- Create a start/end range, play it, repeat it, and delete it.
 
-## Phase 6 — Revision playback
-- Manual repeat count and Infinite.
-- Auto Next.
-- Speed control.
-- Active item label and group progress.
-- Context-aware next/previous.
+### 5B — Segment product completion — planned
+- Record Details Segments tab.
+- Edit name, description, start, and end.
+- Duplicate, multi-select, multi-delete, and ordered group playback.
+- Strict range validation and independence from Bookmarks.
 
-Acceptance:
-- Repeat counts behave predictably.
-- Infinite repeat can be stopped.
-- Group order and Auto Next are correct.
+## Phase 6 — Revision playback — planned
+- Manual repeat count and Infinite mode.
+- Auto Next and context-aware previous/next.
+- Playback speed control.
+- Active item label, group progress, and stop behavior.
 
-## Phase 7 — Backup and restore
-- Versioned export.
-- Validation and restore.
-- Mark restored audio unavailable.
-- Manual relink flow.
-- Replacement mismatch warnings.
+## Phase 7 — Delete, backup, and restore — planned
+- Explicit delete confirmation and app-only metadata deletion; never delete source audio.
+- Versioned metadata export with no audio bytes.
+- Validated atomic restore.
+- Restored audio marked unavailable and manually relinked; no automatic matching.
 
-Acceptance:
-- Round-trip restores all metadata.
-- No audio bytes in backup.
-- No automatic matching.
-- Data is safe on invalid backup.
+## Phase 8 — Preferences, dashboard, polish, and QA — planned
+- DataStore-backed theme/preferences.
+- Real dashboard data and useful empty/error states.
+- Liquid Glass refinement, accessibility, RTL, performance, and battery review.
+- Unit/instrumentation tests for Room, repositories, playback modes, SAF, backup, and regression workflows.
+- Physical-device verification and final APK artifact.
 
-## Phase 8 — Polish and QA
-- Liquid Glass refinement.
-- Accessibility and RTL review.
-- Performance and battery checks.
-- Crash/error states.
-- Regression test full workflows.
-- Produce APK artifact.
+## Verification rule
+- GitHub Actions `assembleDebug` is a compile/package check, not proof of device behavior.
+- Every completed phase must include its CI run and a short manual test checklist.
+- No audio bytes, secrets, signing keys, or personal files enter the repository.
 
-## Token discipline
-- One phase or focused subtask per Codex task.
-- Ask Codex to inspect relevant docs and code, then implement only the named scope.
-- Avoid repeated full-project summaries.
-- Request concise change summaries.
-- Run CI at meaningful checkpoints, not after every cosmetic edit.
