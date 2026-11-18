@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Phase 1 shell: navigation and presentation only; feature data arrives in Phase 2.
+
 @Composable
 private fun QuranAppShell() {
     var themeMode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM.name) }
@@ -245,4 +247,5 @@ private fun SettingsScreen(selectedMode: ThemeMode, onModeSelected: (ThemeMode) 
         )
     }
 }
+
 
