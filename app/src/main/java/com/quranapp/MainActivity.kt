@@ -21,10 +21,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -34,9 +37,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -129,6 +136,9 @@ private fun QuranAppShell(recordRepository: RecordRepository) {
 @Composable
 private fun LibraryScreen(recordRepository: RecordRepository) {
     val records by recordRepository.observeRecords().collectAsState(initial = emptyList())
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var editingRecord by remember { mutableStateOf<com.quranapp.core.database.RecordEntity?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -172,13 +182,46 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    FilledTonalButton(onClick = { launcher.launch(arrayOf("audio/*")) }) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("استيراد تسجيل")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                            placeholder = { Text("ابحث في التسجيلات") }
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalButton(onClick = { launcher.launch(arrayOf("audio/*")) }) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("استيراد")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = { favoritesOnly = !favoritesOnly }) {
+                                Icon(
+                                    if (favoritesOnly) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = null
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (favoritesOnly) "كل التسجيلات" else "المفضلة")
+                            }
+                        }
                     }
                 }
-                items(records) { record -> RecentRecordRow(record.title) }
+                val visibleRecords = records.filter { record ->
+                    (!favoritesOnly || record.isFavorite) &&
+                        (searchQuery.isBlank() || record.title.contains(searchQuery, ignoreCase = true) ||
+                            record.description.orEmpty().contains(searchQuery, ignoreCase = true))
+                }
+                items(visibleRecords) { record ->
+                    RecentRecordRow(
+                        title = record.title,
+                        isFavorite = record.isFavorite,
+                        onFavoriteClick = { scope.launch { recordRepository.setFavorite(record, !record.isFavorite) } },
+                        onEditClick = { editingRecord = record }
+                    )
+                }
             }
         }
         SnackbarHost(
@@ -186,6 +229,39 @@ private fun LibraryScreen(recordRepository: RecordRepository) {
             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
         )
     }
+
+    editingRecord?.let { record ->
+        EditRecordDialog(
+            record = record,
+            onDismiss = { editingRecord = null },
+            onSave = { title, description ->
+                scope.launch { recordRepository.updateMetadata(record, title, description) }
+                editingRecord = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditRecordDialog(
+    record: com.quranapp.core.database.RecordEntity,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var title by remember(record.id) { mutableStateOf(record.title) }
+    var description by remember(record.id) { mutableStateOf(record.description.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل التسجيل") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("الاسم") }, singleLine = true)
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("الوصف") })
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) onSave(title.trim(), description.trim()) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
@@ -254,7 +330,12 @@ private fun SectionHeader(title: String, action: String) {
 }
 
 @Composable
-private fun RecentRecordRow(title: String) {
+private fun RecentRecordRow(
+    title: String,
+    isFavorite: Boolean = false,
+    onFavoriteClick: () -> Unit = {},
+    onEditClick: () -> Unit = {}
+) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .82f))) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(42.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primary.copy(alpha = .12f)) {
@@ -263,6 +344,14 @@ private fun RecentRecordRow(title: String) {
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text("تسجيل صوتي · متاح", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            IconButton(onClick = onEditClick) { Icon(Icons.Outlined.Edit, contentDescription = "تعديل $title") }
+            IconButton(onClick = onFavoriteClick) {
+                Icon(
+                    if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = "مفضلة $title",
+                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
             }
             Icon(Icons.Outlined.ArrowForward, contentDescription = "فتح $title")
         }

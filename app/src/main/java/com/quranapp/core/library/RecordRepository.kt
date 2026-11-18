@@ -26,6 +26,14 @@ class RecordRepository(private val recordDao: RecordDao) {
         )
     }
 
+    suspend fun updateMetadata(record: RecordEntity, title: String, description: String?) {
+        recordDao.updateMetadata(record.id, title, description?.ifBlank { null }, System.currentTimeMillis())
+    }
+
+    suspend fun setFavorite(record: RecordEntity, isFavorite: Boolean) {
+        recordDao.updateFavorite(record.id, isFavorite, System.currentTimeMillis())
+    }
+
     suspend fun delete(recordId: Long) = recordDao.deleteById(recordId)
 }
 

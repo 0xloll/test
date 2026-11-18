@@ -17,7 +17,14 @@ interface RecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: RecordEntity): Long
 
+    @Query("UPDATE records SET title = :title, description = :description, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateMetadata(recordId: Long, title: String, description: String?, updatedAt: Long)
+
+    @Query("UPDATE records SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :recordId")
+    suspend fun updateFavorite(recordId: Long, isFavorite: Boolean, updatedAt: Long)
+
     @Query("DELETE FROM records WHERE id = :recordId")
     suspend fun deleteById(recordId: Long)
 }
+
 
